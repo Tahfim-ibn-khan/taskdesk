@@ -38,17 +38,32 @@ export function isTyping(e?: Event | null): boolean {
 // The terminal reads the keys of a composition itself (xterm.js).
 const OWN_COMPOSING = ".term, .xterm";
 
+// Safari (desktop and iOS WebKit) sends the Enter that confirms a composition right after compositionend, with
+// isComposing already false. A key that close behind compositionend still belongs to the input method. Only for
+// WebKit: Chrome on Android also ends a composition right before a real Enter (Gboard commits the word), which must send.
+const SAFARI_AFTER_END_MS = 100;
+
+/** Whether this browser is WebKit without Blink (Safari, and every browser on iOS); never Chrome, Electron or Android. */
+export function isWebKit(ua: string = typeof navigator !== "undefined" ? navigator.userAgent : ""): boolean {
+  return /AppleWebKit/.test(ua) && !/Chrome|Chromium|Android/.test(ua);
+}
+
+type GuardWindow = { addEventListener: (type: "keydown" | "compositionend", on: (e: KeyboardEvent & CompositionEvent) => void, capture: boolean) => void };
+
 /** One guard for every key handler of the app (main.tsx starts it before anything else listens): a key the input method
  *  (Japanese, Korean, Chinese, a dead key) is composing with reaches the input method and nothing else, so Esc, Enter,
  *  Tab and the arrows pick a candidate without also closing a page, sending a text or moving in a list. No handler needs
  *  its own isComposing check. Only isComposing counts, never key code 229: the on-screen keyboards of Android send 229
  *  for nearly every key, also outside a composition. */
-export function guardComposing(win: { addEventListener: (type: "keydown", on: (e: KeyboardEvent) => void, capture: boolean) => void }): void {
+export function guardComposing(win: GuardWindow, webkit: boolean = isWebKit()): void {
+  let endedAt = -Infinity;
+  if (webkit) win.addEventListener("compositionend", (e) => void (endedAt = e.timeStamp), true);
   win.addEventListener(
     "keydown",
     (e) => {
       const own = typeof Element !== "undefined" && e.target instanceof Element && !!e.target.closest(OWN_COMPOSING);
-      if (e.isComposing && !own) e.stopImmediatePropagation();
+      const justEnded = webkit && e.timeStamp - endedAt < SAFARI_AFTER_END_MS;
+      if ((e.isComposing || justEnded) && !own) e.stopImmediatePropagation();
     },
     true,
   );
