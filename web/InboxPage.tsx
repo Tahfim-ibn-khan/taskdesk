@@ -1198,7 +1198,7 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
           <span className="muted">
             {on
               ? tr("A Bot of its own goes through every new message: it archives what your sorting rules say, writes drafts where a reply makes sense and sums up what you need to know. Find it under Bots. Runs on {model}.", { model: r ? (auto?.model ? niceModel(r.model) : tr("{model} (the cheaper model)", { model: niceModel(r.model) })) : tr("the cheaper model") })
-              : tr("Off: nothing works on your messages by itself. Draft it for me and Open a chat still work on one conversation.")}
+              : tr("Off: nothing works on your messages by itself. Draft it for me and the chat next to a conversation still work.")}
           </span>
         </div>
         <span className="ib-sp" />
@@ -2422,57 +2422,115 @@ export function InboxThreadPane(props: {
   );
 }
 
-/** The right side of a conversation without its own chat: the person opens one (Open a chat) or asks for a draft. */
+/** The right side of a conversation without its own chat: the normal chat view, empty. The chat (a session) starts
+ *  only with the person's first message there; until then nothing runs. "Draft it for me" goes to the Inbox manager. */
 export function InboxNoSession({ id, data, flash }: { id: string; data: InboxState; flash: Flash }) {
   const tr = useT();
   const t = data.threads.find((x) => x.id === id);
   const slackEmoji = useSlackEmoji(data.sources.some((x) => x.id === t?.source && x.channel === "slack"));
-  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
+  // The first message, shown at once while the chat starts (the real chat replaces this view when it is there).
+  const [sent, setSent] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    setDraft("");
+    setSent(null);
+    setDrafting(false);
+  }, [id]);
   const model = data.auto?.resolved?.model;
+  const title = (t?.subject ? emojify(t.subject, slackEmoji) : "") || t?.people.join(", ") || tr("Conversation");
+  const send = () => {
+    const text = draft.trim();
+    if (!t || !text || sent !== null) return;
+    setSent(text);
+    setDraft("");
+    api.inboxSession(t.id, text).then(
+      // Show the chat now: the thread's link comes with the next Inbox load too, but that load can take seconds.
+      (r) => window.dispatchEvent(new CustomEvent(INBOX_LINK_EVENT, { detail: { thread: t.id, task: r.task } })),
+      (e: Error) => {
+        setSent(null);
+        setDraft(text);
+        flash(e.message);
+      },
+    );
+  };
   return (
-    <div className="ib-nosession-wrap">
-      <header className="ib-nosession-head">{(t?.subject ? emojify(t.subject, slackEmoji) : "") || t?.people.join(", ") || tr("Conversation")}</header>
-      <div className="ib-nosession">
-      <div className="empty-ico">
-        <I.message />
+    <div className="chat ib-prechat">
+      <header className="chat-head">
+        <div className="chat-title">
+          <span className="ib-prechat-title">{title}</span>
+        </div>
+      </header>
+      <div className="chat-scroll">
+        <div className="chat-body-wrap">
+          <div className="chat-body">
+            {sent !== null ? (
+              <>
+                <div className="msg-user">
+                  <div className="msg-body">
+                    <Md text={sent} />
+                  </div>
+                </div>
+                <div className="ib-prechat-status muted">
+                  <Shimmer>{tr("Starting the chat…")}</Shimmer>
+                </div>
+              </>
+            ) : (
+              <div className="ib-prechat-empty">
+                <div className="empty-ico">
+                  <I.message />
+                </div>
+                <h3>{tr("Ask about this conversation")}</h3>
+                <p className="muted">{tr("An agent reads the whole thread and can research, draft and send. It starts with your first message.")}</p>
+                <Button
+                  size="sm"
+                  disabled={drafting || !t}
+                  onClick={() => {
+                    if (!t) return;
+                    setDrafting(true);
+                    api.inboxResearch(t.id).then(
+                      () => (setDrafting(false), flash(tr("The Inbox manager researches it and writes a draft"))),
+                      (e: Error) => (setDrafting(false), flash(e.message)),
+                    );
+                  }}
+                >
+                  {tr("Draft it for me")}
+                </Button>
+                {model && <p className="muted ib-model-line">{tr("Runs on {model}. Change it in Inbox › Channels and style.", { model: niceModel(model) })}</p>}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-      <h3>{tr("No chat on this conversation yet")}</h3>
-      <p className="muted">
-        {data.auto?.on
-          ? tr("The Inbox manager sorts new messages and drafts replies. Open a chat to talk about this conversation with an agent of its own: it reads the whole thread and can research, draft and send.")
-          : tr("Open a chat to talk about this conversation with an agent of its own: it reads the whole thread and can research, draft and send. Or turn on the Inbox manager in Channels and style.")}
-      </p>
-      <div className="row">
-        <Button
-          variant="primary" size="sm"
-          disabled={busy || !t}
-          onClick={() => {
-            if (!t) return;
-            setBusy(true);
-            api.inboxResearch(t.id).then(
-              () => (setBusy(false), flash(tr("The Inbox manager researches it and writes a draft"))),
-              (e: Error) => (setBusy(false), flash(e.message)),
-            );
-          }}
-        >
-          {tr("Draft it for me")}
-        </Button>
-        <Button
-          size="sm"
-          disabled={busy || !t}
-          onClick={() => {
-            if (!t) return;
-            setBusy(true);
-            api.inboxSession(t.id).then(
-              () => {},
-              (e: Error) => (setBusy(false), flash(e.message)),
-            );
-          }}
-        >
-          {tr("Open a chat")}
-        </Button>
-      </div>
-      {model && <p className="muted ib-model-line">{tr("Runs on {model}. Change it in Inbox › Channels and style.", { model: niceModel(model) })}</p>}
+      <div className="chat-foot">
+        <div className="chat-foot-main">
+          <div className={`composer${draft.trim() ? " can-send" : ""}`}>
+            <Textarea
+              bare
+              ref={box}
+              value={draft}
+              disabled={sent !== null || !t}
+              placeholder={tr("Ask about this conversation…")}
+              rows={Math.min(10, Math.max(1, draft.split("\n").length))}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            <div className="composer-bar">
+              <span className="composer-meta" />
+              <span className="composer-btns">
+                <IconButton className="send" disabled={!draft.trim() || sent !== null || !t} onClick={send} tip={tr("Send · ↵ (⇧↵ new line)")} label={tr("Send")}>
+                  <I.arrowUp />
+                </IconButton>
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -2488,14 +2546,22 @@ export function useInbox(on: boolean): [InboxState | null, () => void] {
     if (!on) return;
     load();
     const h = () => load();
+    // A conversation's chat just started (InboxNoSession): link it here at once, before the next full load.
+    const link = (e: Event) => {
+      const { thread, task } = (e as CustomEvent<{ thread: string; task: string }>).detail;
+      setData((d) => (d ? { ...d, threads: d.threads.map((x) => (x.id === thread ? { ...x, task } : x)) } : d));
+    };
     window.addEventListener(INBOX_EVENT, h);
+    window.addEventListener(INBOX_LINK_EVENT, link);
     const iv = setInterval(load, 120_000);
     return () => {
       window.removeEventListener(INBOX_EVENT, h);
+      window.removeEventListener(INBOX_LINK_EVENT, link);
       clearInterval(iv);
     };
   }, [on, load]);
   return [data, load];
 }
 export const INBOX_EVENT = "taskdesk:inbox";
+const INBOX_LINK_EVENT = "taskdesk:inbox-link";
 export type { InboxData };

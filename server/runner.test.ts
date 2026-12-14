@@ -1257,6 +1257,15 @@ test('toolStats: "+N −M" counts lines as git does; a final newline starts no l
   assert.deepEqual(toolStats('MultiEdit', { file_path: '/p/a.ts', edits: [{ old_string: 'x\n', new_string: 'y\nz\n' }, { old_string: 'q', new_string: '' }] }), { file: '/p/a.ts', added: 2, removed: 2 });
 });
 
+test('toolStats: lines an edit only sends to find its place are not counted, as in git diff', async () => {
+  const { toolStats } = await import('./runner.ts');
+  const stats = (old_string: string, new_string: string) => { const r = toolStats('Edit', { file_path: '/p/a.ts', old_string, new_string }); return [r.added, r.removed]; };
+  // A new import under an existing one: +1, not +2 -1.
+  assert.deepEqual(stats('import a from "a";\n', 'import a from "a";\nimport b from "b";\n'), [1, 0]);
+  // One line changed in a block of four: +1 -1, not +4 -4.
+  assert.deepEqual(stats('function f() {\n  const x = 1;\n  return x;\n}', 'function f() {\n  const x = 2;\n  return x;\n}'), [1, 1]);
+});
+
 test('freshRun: moving to another provider starts a new session instead of resuming the old provider session', async () => {
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
     { id: 'codex-a', kind: 'codex', name: 'Codex A', key: 'OPENAI_API_KEY', models: [''] },

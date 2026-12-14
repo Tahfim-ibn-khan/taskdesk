@@ -36,7 +36,8 @@
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
 //   POST   /api/inbox/threads/:id/research     research and draft now (its own chat when it has one, else the Inbox manager)
-//   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
+//   POST   /api/inbox/threads/:id/session      { text? } the thread's session (made when missing; with `text` it starts with
+//                                              that message of the person's) → { task }
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -80,7 +81,7 @@ async function startSession(person: string | null, title: string, text: string):
   return task;
 }
 
-/** Message the thread's own session, or start it. Only for the person's own Open a chat (and what goes to that chat
+/** Message the thread's own session, or start it. Only for the person's own asks (A, Shorter, More formal) (and what goes to that chat
  *  once it is there): new messages, drafts and style studies go to the Inbox manager (inboxmanager.ts). */
 async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
   // A session put away with its conversation (Done) comes back with it: same chat, same history.
@@ -93,6 +94,26 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
   }
   const task = await startSession(person, t.subject || t.people.join(', ') || 'Conversation', text);
   linkThreadTask(person, t.id, task.id);
+  return task.id;
+}
+
+/** The person's first message in a conversation's chat (the right side's reply box): the chat starts with it, as their
+ *  own message (so it joins their lists); the agent alone reads which conversation it is about. A chat that is there
+ *  already (also one put away with its conversation) gets the message as usual. */
+async function chatMessage(person: string | null, t: InboxThread, text: string): Promise<string> {
+  const put = t.task ? getTask(t.task) : undefined;
+  if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
+  const cur = live(t.task);
+  if (cur) {
+    void send(cur.id, text, 'continue', 'person').catch(() => {});
+    return cur.id;
+  }
+  const m = await draftModel(person);
+  const title = (t.subject || t.people.join(', ') || 'Conversation').slice(0, 90);
+  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title, ...(person ? { owner: person } : {}) });
+  linkThreadTask(person, t.id, task.id);
+  const context = `[Taskdesk Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;
+  void send(task.id, text, 'continue', 'person', undefined, { context }).catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task.id;
 }
 
@@ -526,6 +547,9 @@ export function register(router: Router) {
         if (parts[4] === 'session' && method === 'POST') {
           const t = findThread(person, id);
           if (!t) return json(res, 404, { error: 'No such thread' });
+          const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+          const text = typeof body.text === 'string' ? body.text.trim() : '';
+          if (text) return json(res, 200, { task: await chatMessage(person, t, text) });
           const cur = live(t.task);
           if (cur) return json(res, 200, { task: cur.id });
           const task = await toThread(person, t, `[Taskdesk Inbox: ${userName(person) || 'the person'} opened thread ${t.id} to talk about it.] Read the thread (GET /api/inbox/threads/${t.id}) and wait for their message; say in one line that you are ready.`);

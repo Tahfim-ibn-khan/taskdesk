@@ -67,6 +67,7 @@ export type DockProps = {
   onExplain: (cardId: string, index: number, text?: string) => void;
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onArchive: () => void;
+  onUndo: () => void;
   onNext: (index: number, note: string) => void;
   onNextMany: (indices: number[], note: string) => void;
   onTodo: (index: number, done: boolean) => void;
@@ -95,7 +96,7 @@ export function OpenCards(p: DockProps) {
   if (dock.stack) {
     return (
       <section className="dock" aria-label={tr("Needs you")}>
-        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} />
+        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} onUndo={p.onUndo} />
       </section>
     );
   }

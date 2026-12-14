@@ -33,7 +33,7 @@ One fixed Bot per person does the Inbox's work on its own (`server/inboxmanager.
 
 ## A conversation's own chat
 
-A conversation gets a session of its own only when the person opens one: Open a chat (`POST /api/inbox/threads/:id/session`), A (ask its agent), Shorter, More formal (`thread.task`, a task with `channel: 'inbox'`: hidden from the task lists until the person writes in it, no push, no orchestrator; its turn ends back in Needs you of the Inbox).
+A conversation gets a session of its own only when the person opens one: its first message in the chat view on the conversation's right side (`POST /api/inbox/threads/:id/session` with `{text}`: the session starts with that message as the person's own; the agent alone gets which thread it is about, `send` option `context`; until then the right side is the normal chat view, empty, and nothing runs), A (ask its agent), Shorter, More formal (`thread.task`, a task with `channel: 'inbox'`: hidden from the task lists until the person writes in it, no push, no orchestrator; its turn ends back in Needs you of the Inbox).
 
 - Its prompt is `inboxThreadNote`: the thread, the rules for drafts and Send, the level, and that channel's style profile. A decision also goes on a normal card (`ask_user`).
 - New messages of that conversation are still sorted by the manager (it drafts nothing while that chat works on it).

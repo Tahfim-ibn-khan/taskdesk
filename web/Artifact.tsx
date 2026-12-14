@@ -508,6 +508,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   useEffect(() => {
     setReady(false);
+    setFailed("");
     pending.current = false;
     if (framed) {
       setFrameUrl("");
@@ -533,9 +534,10 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setSignIn(login);
       if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
     };
+    // A load keeps the "not running" screen of a failed one until a page arrives (did-navigate below): a retry (back
+    // on the tab, online again, Reload) that fails again must not flash the loading state between two dead screens.
     const onStart = () => {
       setLoading(true);
-      setFailed("");
       // A new page: a running pick is gone with the old one.
       if (run.current) {
         run.current = 0;
@@ -569,7 +571,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     // of a blank white pane.
     const onNavigate = (e: Event) => {
       const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
-      if (code === 502 || code === 503 || code === 504) setFailed(`HTTP_${code}`);
+      setFailed(code === 502 || code === 503 || code === 504 ? `HTTP_${code}` : "");
       sync();
     };
     wv.addEventListener("dom-ready", onReady);
