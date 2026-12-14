@@ -38,21 +38,17 @@ export function isTyping(e?: Event | null): boolean {
 // The terminal reads the keys of a composition itself (xterm.js).
 const OWN_COMPOSING = ".term, .xterm";
 
-/** Whether a key belongs to the input method (Japanese, Korean, Chinese, a dead key): it is composing text, or it is
- *  the key that ended the composition (Safari sends that one afterwards, with only key code 229 left). */
-export function composing(e: { isComposing?: boolean; keyCode?: number }): boolean {
-  return !!e.isComposing || e.keyCode === 229;
-}
-
-/** One guard for every key handler of the app (main.tsx starts it before anything else listens): a key of a composition
- *  reaches the input method and nothing else, so Esc, Enter, Tab and the arrows pick a candidate without also closing a
- *  page, sending a text or moving in a list. No handler needs its own isComposing check. */
+/** One guard for every key handler of the app (main.tsx starts it before anything else listens): a key the input method
+ *  (Japanese, Korean, Chinese, a dead key) is composing with reaches the input method and nothing else, so Esc, Enter,
+ *  Tab and the arrows pick a candidate without also closing a page, sending a text or moving in a list. No handler needs
+ *  its own isComposing check. Only isComposing counts, never key code 229: the on-screen keyboards of Android send 229
+ *  for nearly every key, also outside a composition. */
 export function guardComposing(win: { addEventListener: (type: "keydown", on: (e: KeyboardEvent) => void, capture: boolean) => void }): void {
   win.addEventListener(
     "keydown",
     (e) => {
       const own = typeof Element !== "undefined" && e.target instanceof Element && !!e.target.closest(OWN_COMPOSING);
-      if (composing(e) && !own) e.stopImmediatePropagation();
+      if (e.isComposing && !own) e.stopImmediatePropagation();
     },
     true,
   );

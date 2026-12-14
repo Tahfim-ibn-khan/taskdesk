@@ -30,7 +30,7 @@ class El {
 (globalThis as any).Element = El;
 const doc = { activeElement: null as El | null };
 (globalThis as any).document = doc;
-const { composing, guardComposing, inField, inOverlay, isTyping } = await import('./typing.ts');
+const { guardComposing, inField, inOverlay, isTyping } = await import('./typing.ts');
 
 const body = new El('BODY');
 const key = (target: El) => ({ target }) as unknown as Event;
@@ -102,15 +102,13 @@ test('a key the input method is composing with is its own: no handler of the app
     assert.equal(e.stopped, 1, k);
     assert.equal(e.prevented, 0, `${k} still reaches the input method`);
   }
-  // Safari: the Enter that takes a candidate comes after the composition ended, with only the key code left.
-  assert.equal(press({ key: 'Enter', isComposing: false, keyCode: 229 }).stopped, 1);
-  assert.equal(composing({ isComposing: false, keyCode: 229 }), true);
 });
 
 test('keys outside a composition reach the app, and the terminal keeps its composing keys', () => {
   const { press } = guarded();
   for (const k of ['Escape', 'Enter', 'j']) assert.equal(press({ key: k, isComposing: false, keyCode: 13 }).stopped, 0, k);
-  assert.equal(composing({ isComposing: false, keyCode: 27 }), false);
+  // Android's on-screen keyboards send key code 229 for nearly every key, also outside a composition: those pass.
+  for (const k of ['Enter', 'Unidentified']) assert.equal(press({ key: k, isComposing: false, keyCode: 229 }).stopped, 0, k);
   // xterm.js reads the keys of a composition itself.
   for (const cls of ['xterm', 'term']) assert.equal(press({ key: 'Enter', isComposing: true, keyCode: 229, target: new El('TEXTAREA', new El('DIV', body, cls)) }).stopped, 0, cls);
 });
