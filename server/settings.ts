@@ -265,7 +265,7 @@ export function adoptSettings(patch: Record<string, unknown>, person: string | n
 export const userName = (person: string | null = currentPerson()) => getSettings(person).name;
 
 /** Bots for this person: the server's flag (`TASKDESK_BOTS`, botsOn) and their own "Show Bots" setting (on by default). */
-export const botsShown = (person: string | null): boolean => botsOn(person) && getSettings().bots !== false;
+export const botsShown = (person: string | null): boolean => botsOn(person) && getSettings(person).bots !== false;
 
 /** A task of the person runs in a git folder: Developer shows by itself from now on (web/features.ts). Saved once. */
 export function noteGitFolder(person: string | null | undefined): void {

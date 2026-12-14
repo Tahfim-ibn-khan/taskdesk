@@ -53,6 +53,24 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf(mixed).trim(), 'Real')
 })
 
+test('bodyOf and mailParts: an iPhone mail with photos between its paragraphs reads whole', () => {
+  // iPhone Mail sends text, photo, text, photo, text: the question after the photos is the point of the mail.
+  const text = (t) => ({ mimeType: 'text/plain', body: { data: enc(t) } })
+  const photo = (n) => ({ mimeType: 'image/jpeg', filename: n, headers: [{ name: 'Content-Disposition', value: `inline; filename=${n}` }], body: { attachmentId: n, size: 200000 } })
+  const iphone = { mimeType: 'multipart/mixed', parts: [text('Here are the two tiles:\n\n'), photo('IMG_1.jpeg'), text('\n\n'), photo('IMG_2.jpeg'), text('\n\nWhich one do you prefer?\n\nSent from my iPhone')] }
+  assert.equal(s.bodyOf(iphone), 'Here are the two tiles:\n\nWhich one do you prefer?\n\nSent from my iPhone')
+  assert.match(s.mailParts(iphone).text, /tiles:[\s\S]*Which one do you prefer\?/)
+  assert.equal(s.mailParts(iphone).files.length, 2)
+  // Apple Mail on the Mac: the HTML around a PDF is two HTML parts; the second one's body joins the first one's.
+  const html = (t) => ({ mimeType: 'text/html', body: { data: enc(`<html><head></head><body>${t}</body></html>`) } })
+  const pdf = { mimeType: 'application/pdf', filename: 'Offer.pdf', body: { attachmentId: 'P', size: 52000 } }
+  const apple = { mimeType: 'multipart/alternative', parts: [text('Hi Tom, the offer: Can you sign page 3?'), { mimeType: 'multipart/mixed', parts: [html('<div>Hi Tom, the offer:</div>'), pdf, html('<div>Can you sign page 3?</div>')] }] }
+  assert.equal(s.mailParts(apple).html, '<html><head></head><body><div>Hi Tom, the offer:</div><div>Can you sign page 3?</div></body></html>')
+  // A forwarded mail attached after the text is not part of the text.
+  const fwd = { mimeType: 'multipart/mixed', parts: [text('See below.'), { mimeType: 'message/rfc822', parts: [text('Old mail')] }] }
+  assert.equal(s.bodyOf(fwd), 'See below.')
+})
+
 test('bodyOf: a text part reads in the charset its Content-Type names', () => {
   // Gmail gives each part's own bytes: a mail from Outlook in Windows-1252, or in Shift_JIS or KOI8-R, is not UTF-8.
   const part = (type, contentType, bytes) => ({ mimeType: type, headers: contentType ? [{ name: 'Content-Type', value: contentType }] : [], body: { data: Buffer.from(bytes).toString('base64url') } })

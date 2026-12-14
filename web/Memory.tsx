@@ -7,6 +7,7 @@ import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type Memory
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { fold } from "./find.ts";
+import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
 import { Empty, Segmented, Select, Badge, Button, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -254,6 +255,10 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   );
 }
 
+/** The day a note was last changed: its "updated" day (YYYY-MM-DD) as that calendar day here, not as midnight UTC,
+ *  which shows the day before west of UTC; else the file's time. */
+const noteDay = (note: MemoryNoteMeta) => (note.updated ? (parseDay(note.updated) ?? new Date(note.updated)) : new Date(note.mtimeMs));
+
 /** A note's day, short for a long list: "12 Dec", with the year only when it is not this year. */
 function shortDay(d: Date): string {
   if (Number.isNaN(d.getTime())) return "";
@@ -285,7 +290,7 @@ function NoteRow({ note, open, onToggle, onForget, onSaved, flash }: { note: Mem
           <span className="mem-name">{note.name}</span>
           <span className="mem-desc">{note.description}</span>
         </span>
-        <span className="muted mem-date" title={note.updated ?? new Date(note.mtimeMs).toISOString().slice(0, 10)}>{shortDay(note.updated ? new Date(note.updated) : new Date(note.mtimeMs))}</span>
+        <span className="muted mem-date" title={note.updated ?? new Date(note.mtimeMs).toISOString().slice(0, 10)}>{shortDay(noteDay(note))}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
       {full && !editing && (

@@ -75,6 +75,13 @@ test('across daylight saving time it stays 9:00 in Los Angeles', () => {
   assert.equal(iso(nextCron('0 9 * * *', at('2027-03-27T08:00:00Z'), 'Europe/Berlin')), '2027-03-28T07:00:00.000Z');
 });
 
+test('a time the clock skipped still runs that day when its next run is planned after the jump (#2468)', () => {
+  // 14 Mar 2027, 3:05 PDT: the clock went from 2:00 to 3:00 five minutes ago, and 2:30 runs at 3:30 (10:30 UTC).
+  assert.equal(iso(nextCron('30 2 * * *', at('2027-03-14T10:05:00Z'), LA)), '2027-03-14T10:30:00.000Z');
+  // Still the earliest run: Lord Howe's clock jumps half an hour (2:00 to 2:30), and the real 2:40 is before 2:15 (2:45).
+  assert.equal(iso(nextCron('15,40 2 * * *', at('2027-10-02T15:35:00Z'), 'Australia/Lord_Howe')), '2027-10-02T15:40:00.000Z');
+});
+
 test('the gap check of a cron is the same in any zone', () => {
   assert.equal(checkCron('0 9 * * *', undefined, LA).ok, true);
   assert.equal(checkCron('*/20 * * * *', undefined, LA).ok, false);

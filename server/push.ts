@@ -538,17 +538,21 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   const kind = kindOf(task, events, before);
   const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
   const said = message(task, events);
-  const title = inLang(task.owner ?? null, said.title);
-  const body = inLang(task.owner ?? null, said.body);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
-  const web = notifyBrowsers(browsersFor(task), { title: prio ? `⚡ ${title}` : title, body, tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' });
+  // The push goes to the owner, a Bot's team and followers: each reads it in their own app language. A phone or browser
+  // with no person (one person, no accounts) reads the owner's.
+  const say = (person: string | null) => {
+    const title = inLang(person ?? task.owner ?? null, said.title);
+    return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
+  };
+  const web = notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
   if (!devices.length) return web;
   const card = cardOf(task, events);
   let sent = await web;
   for (const d of devices) {
-    const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
-    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(task.owner ?? null, `Recommended: ${card.answerLabel}`);
+    const alert: Record<string, string> = say(d.person);
+    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(d.person ?? task.owner ?? null, `Recommended: ${card.answerLabel}`);
     // content-available: the push also wakes the app in the background, so it loads the newest list before it opens
     // (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
     const payload = {

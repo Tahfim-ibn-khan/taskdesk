@@ -1320,11 +1320,16 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     }
     if (g.kind === 'secret') {
       try {
-        const m = await managerFor(v.manager, run);
         const ids = g.items.filter((i) => i.vault === slug && i.id).map((i) => i.id!);
-        const vals = m.getSecrets ? await m.getSecrets(token, ids) : new Map();
-        if (!vals.size) errors.push(`${v.name}: the key is not in the vault`);
-        else keyGot.set(slug, vals);
+        if (!ids.length) {
+          // Gate-only approval (unsealable connector at "Asks you"): the verified vault token above proves device presence.
+          keyGot.set(slug, new Map());
+        } else {
+          const m = await managerFor(v.manager, run);
+          const vals = m.getSecrets ? await m.getSecrets(token, ids) : new Map();
+          if (!vals.size) errors.push(`${v.name}: the key is not in the vault`);
+          else keyGot.set(slug, vals);
+        }
       } catch (e) {
         errors.push(`${v.name}: ${(e as Error).message}`);
       }
@@ -1378,7 +1383,8 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
   g.decidedAt = now;
   if (g.kind === 'secret') {
     const all = new Map([...keyGot.values()].flatMap((m) => [...m]));
-    if (!all.size) {
+    const wantsValues = g.items.some((i) => !!i.id);
+    if (wantsValues ? !all.size : !keyGot.size) {
       g.error = errors.join('; ').slice(0, 300) || 'The key could not be read.';
       finish(g, 'ended', 'error');
       save();
@@ -1548,17 +1554,21 @@ export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: 
     sealed[slug] = box;
   }
   const name = (slug: string) => c.vaults.find((x) => x.slug === slug)?.name ?? slug;
-  return { id: g.id, rev: g.rev, person: g.person, taskTitle: g.taskTitle, reason: g.reason, sites: [...g.sites], items: g.items.map((i) => ({ title: i.id ? i.title : `Any login for ${i.host}`, host: i.host, vault: name(i.vault) })), minutes: g.minutes, sealed, vaultNames: Object.fromEntries(Object.keys(sealed).map((s) => [s, name(s)])), ...(g.kind === 'card' ? { kind: 'card' as const, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}) };
+  return { id: g.id, rev: g.rev, person: g.person, taskTitle: g.taskTitle, reason: g.reason, sites: [...g.sites], items: g.items.map((i) => ({ title: i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`, host: i.host, vault: name(i.vault) })), minutes: g.minutes, sealed, vaultNames: Object.fromEntries(Object.keys(sealed).map((s) => [s, name(s)])), ...(g.kind === 'card' ? { kind: 'card' as const, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}) };
 }
 
 function wake(id: string) {
   for (const fn of waiters.get(id) ?? []) fn();
   waiters.delete(id);
 }
+/** Requests a call is waiting on right now: the decision is that call's result, so tools.ts sends no message. */
+const waited = new Map<string, number>();
+export const loginWaited = (id: string) => waited.has(id);
 export function waitForLogin(id: string, ms: number): Promise<LoginGrant | undefined> {
   const g = getLoginGrant(id);
   if (!g || (g.state !== 'pending' && g.state !== 'approving')) return Promise.resolve(g);
-  return new Promise((resolve) => {
+  waited.set(id, (waited.get(id) ?? 0) + 1);
+  return new Promise<LoginGrant | undefined>((resolve) => {
     const done = () => {
       clearTimeout(t);
       waiters.get(id)?.delete(done);
@@ -1568,6 +1578,11 @@ export function waitForLogin(id: string, ms: number): Promise<LoginGrant | undef
     t.unref?.();
     if (!waiters.has(id)) waiters.set(id, new Set());
     waiters.get(id)!.add(done);
+  }).finally(() => {
+    // After the change's listeners ran (wake comes before tell), so they still see the call waiting.
+    const n = (waited.get(id) ?? 1) - 1;
+    if (n) waited.set(id, n);
+    else waited.delete(id);
   });
 }
 

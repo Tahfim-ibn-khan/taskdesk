@@ -218,10 +218,10 @@ export async function sendWebPush(sub: WebSub, n: WebNote, f: typeof fetch = fet
   return { ok: false, status };
 }
 
-/** To every browser that matches; the number that took it. */
-export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote): Promise<number> {
+/** To every browser that matches, one note or one built for each browser (its person's language); the number that took it. */
+export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote | ((s: WebSub) => WebNote)): Promise<number> {
   const subs = webSubscriptions().filter(match);
   if (!subs.length) return 0;
-  const done = await Promise.all(subs.map((s) => sendWebPush(s, n)));
+  const done = await Promise.all(subs.map((s) => sendWebPush(s, typeof n === 'function' ? n(s) : n)));
   return done.filter((r) => r.ok).length;
 }

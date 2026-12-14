@@ -356,7 +356,8 @@ export function picks(text: string, n: number): number[] | null {
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
 
-/** An agent's issue text for GitHub (bugreport.ts `offerDraft`): its options are Send (`report-send`) and Not now. */
+/** An agent's issue text (bugreport.ts `offerDraft`): its options are GitHub (`report-send`), Email (`report-email`, while
+ *  sending is on) and Not now. */
 export const isDraftCard = (ev: AskEv) => !!ev.report && !ev.proposal && ev.options.some((o) => o.reply === 'report-send');
 
 /** The person's app language (Settings › App › Language) for the cards' own texts; English if the settings do not read. */
@@ -389,7 +390,8 @@ export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repea
     if (!repeat) lines.push('', ...opts.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
     // A GitHub card is approved right here: the person's pick is the Send.
-    const hint = isDraftCard(ev) ? (buttons ? 'Tap Send to post it, Not now to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
+    const viaEmail = ev.options.some((o) => o.reply === 'report-email');
+    const hint = isDraftCard(ev) ? (buttons ? 'Tap how to report it or Not now, or write what to change.' : viaEmail ? 'Answer 1 for GitHub, 2 for email, 3 to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
     lines.push('', `_${tr(hint)}_`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
@@ -705,11 +707,15 @@ export async function deliver(person: string | null, text: string, voice?: strin
 const queues = new Map<string, Promise<void>>();
 
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
-export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel } = {}): Promise<void> {
+/** `strict`: the returned promise fails when this message did not go out (the queue goes on either way). */
+export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel; strict?: boolean } = {}): Promise<void> {
   const key = keyOf(person);
   const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
     const c = o.via ?? replyChannel(person);
-    if (!c) return;
+    if (!c) {
+      if (o.strict) throw new Error('No messenger is connected');
+      return;
+    }
     if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(md);
     const q = re.ref ? refMsg(person, re.ref) : undefined;
@@ -718,7 +724,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
   });
   const safe = job.catch((e) => console.error(`[chat] ${key}: send failed: ${(e as Error).message}`));
   queues.set(key, safe);
-  return safe;
+  return o.strict ? job : safe;
 }
 
 /** One line from Taskdesk itself to the person's chat while a messenger is up (logins.ts: a connector that broke);
@@ -745,7 +751,8 @@ export async function sendText(person: string | null, text: unknown, media?: unk
   if (typeof text !== 'string' || !text.trim() || text.length > 20_000) throw new Error('text: the message (1 to 20000 characters)');
   const files = Array.isArray(media) ? media.filter((f): f is string => typeof f === 'string') : [];
   if (!chatLive(person)) throw new Error('No messenger is connected');
-  await say(person, text, files);
+  // A message the messenger refused is an error for the caller (a scheduled run's alert), never "sent".
+  await say(person, text, files, { strict: true });
   return { ok: true };
 }
 
