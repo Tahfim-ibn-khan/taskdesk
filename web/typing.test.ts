@@ -30,7 +30,7 @@ class El {
 (globalThis as any).Element = El;
 const doc = { activeElement: null as El | null };
 (globalThis as any).document = doc;
-const { inField, inOverlay, isTyping } = await import('./typing.ts');
+const { composing, guardComposing, inField, inOverlay, isTyping } = await import('./typing.ts');
 
 const body = new El('BODY');
 const key = (target: El) => ({ target }) as unknown as Event;
@@ -79,4 +79,38 @@ test('a key inside an open dropdown, menu or popover belongs to it, not to the p
   assert.equal(inOverlay(press('j')), false, 'J still moves the page');
   assert.equal(inOverlay(press('Escape')), false);
   doc.activeElement = null;
+});
+
+// The guard as main.tsx starts it: a window that only keeps its listener, and keys that count what stopped them.
+function guarded() {
+  let on: (e: KeyboardEvent) => void = () => {};
+  let capture: unknown;
+  guardComposing({ addEventListener: (_type: string, fn: (e: KeyboardEvent) => void, c: unknown) => ((on = fn), (capture = c)) });
+  const press = (k: { key: string; isComposing?: boolean; keyCode?: number; target?: El }) => {
+    const e = { target: new El('INPUT', body), ...k, stopped: 0, prevented: 0, stopImmediatePropagation: () => void e.stopped++, preventDefault: () => void e.prevented++ };
+    on(e as unknown as KeyboardEvent);
+    return e;
+  };
+  return { press, capture: () => capture };
+}
+
+test('a key the input method is composing with is its own: no handler of the app gets it', () => {
+  const { press, capture } = guarded();
+  assert.equal(capture(), true, 'capture phase on the window: before every other handler');
+  for (const k of ['Escape', 'Enter', 'Tab', 'ArrowDown']) {
+    const e = press({ key: k, isComposing: true, keyCode: 229 });
+    assert.equal(e.stopped, 1, k);
+    assert.equal(e.prevented, 0, `${k} still reaches the input method`);
+  }
+  // Safari: the Enter that takes a candidate comes after the composition ended, with only the key code left.
+  assert.equal(press({ key: 'Enter', isComposing: false, keyCode: 229 }).stopped, 1);
+  assert.equal(composing({ isComposing: false, keyCode: 229 }), true);
+});
+
+test('keys outside a composition reach the app, and the terminal keeps its composing keys', () => {
+  const { press } = guarded();
+  for (const k of ['Escape', 'Enter', 'j']) assert.equal(press({ key: k, isComposing: false, keyCode: 13 }).stopped, 0, k);
+  assert.equal(composing({ isComposing: false, keyCode: 27 }), false);
+  // xterm.js reads the keys of a composition itself.
+  for (const cls of ['xterm', 'term']) assert.equal(press({ key: 'Enter', isComposing: true, keyCode: 229, target: new El('TEXTAREA', new El('DIV', body, cls)) }).stopped, 0, cls);
 });
